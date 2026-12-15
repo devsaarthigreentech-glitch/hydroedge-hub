@@ -15,11 +15,12 @@ import { NanoCanCaptureTab } from "../device-detail/NanoCanCaptureTab";
 import { NanoHealthTab } from "../device-detail/NanoHealthTab";
 import { NanoMapTab } from "../device-detail/NanoMapTab";
 import { NanoFirmwareTab } from "../device-detail/NanoFirmwareTab";
+import { NanoCalibrateTab } from "../device-detail/NanoCalibrateTab";
 import { NanoDemoSimBar, isDemoNano } from "../device-detail/NanoDemoSimBar";
 import { useSession } from "next-auth/react";
 
 // Local tab set — independent of the shared Teltonika DeviceTab union.
-type NanoTab = "live" | "health" | "map" | "edit" | "config" | "commands" | "can" | "firmware" | "alerts" | "history";
+type NanoTab = "live" | "health" | "map" | "edit" | "config" | "commands" | "can" | "calibrate" | "firmware" | "alerts" | "history";
 
 interface NanoDeviceDetailProps {
   device: Device;
@@ -83,6 +84,7 @@ export function NanoDeviceDetail({ device, onClose, customers = [] }: NanoDevice
     { key: "config", label: "CONFIG", icon: <Icons.Commands /> },
     { key: "commands", label: "COMMANDS", icon: <Icons.Commands /> },
     { key: "can", label: "CAN CAPTURE", icon: <Icons.Logs /> },
+    { key: "calibrate", label: "CALIBRATE", icon: <Icons.Settings /> },
     ...(role === "super_admin" || role === "admin"
       ? [{ key: "firmware" as NanoTab, label: "FIRMWARE", icon: <Icons.Settings /> }]
       : []),
@@ -173,6 +175,7 @@ export function NanoDeviceDetail({ device, onClose, customers = [] }: NanoDevice
         {tab === "history" && <NanoHistoryTab device={device} />}
         {tab === "commands" && <NanoCommandsTab device={device} />}
         {tab === "can" && <NanoCanCaptureTab device={device} />}
+        {tab === "calibrate" && <NanoCalibrateTab device={device} />}
         {tab === "firmware" && <NanoFirmwareTab device={device} />}
         {tab === "alerts" && <NanoAlertsTab device={device} />}
       </div>
