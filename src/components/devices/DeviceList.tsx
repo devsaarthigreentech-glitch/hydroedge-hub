@@ -6,6 +6,22 @@ import { DeviceSearchBar } from "./DeviceSearchBar";
 import { Icons } from "@/components/ui/Icons";
 import { THEME } from "@/lib/theme";
 
+// Small marker for Nano units (devices.protocol = 'nano'). Nano units share the
+// SGT-XX-MMYY-#### series with every other device, so the name alone does not
+// tell them apart; this tag does. Purple matches the Nano detail screens.
+function NanoTag() {
+  return (
+    <span style={{
+      display: "inline-block", verticalAlign: "middle", flexShrink: 0,
+      fontSize: 9, fontWeight: 800, letterSpacing: 0.5, lineHeight: 1.4,
+      padding: "1px 6px", marginRight: 6, borderRadius: 4,
+      background: "#f5f3ff", color: "#7c3aed", border: "1px solid #ddd6fe",
+    }}>
+      NANO
+    </span>
+  );
+}
+
 interface DeviceListProps {
   devices: Device[];
   customers: Customer[];
@@ -87,6 +103,7 @@ export function DeviceList({
                     }}>
                       {device.device_name || device.imei || "Unnamed Device"}
                     </div>
+                    {device.protocol === "nano" && <NanoTag />}
                     {device.asset_type && (
                       <span style={{
                         fontSize: 10, fontWeight: 700, padding: "2px 8px", borderRadius: 4, flexShrink: 0,
@@ -189,6 +206,7 @@ export function DeviceList({
                             WebkitBoxOrient: "vertical" as any,
                             overflow: "hidden",
                           }}>
+                            {device.protocol === "nano" && <NanoTag />}
                             {device.device_name || device.imei || "Unnamed Device"}
                           </div>
                           {subtitle && (

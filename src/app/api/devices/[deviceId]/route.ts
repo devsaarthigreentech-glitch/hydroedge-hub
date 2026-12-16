@@ -1,26 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { query } from "@/lib/db";
-
-// ── Auto-naming series switch ───────────────────────────────────────────
-// TRUE  = Tested-gated auto-naming/locking is ACTIVE. device_name is
-//         server-generated as SGT-XX-MMYY-#### once a device has a customer,
-//         an asset type, and tested=true — then permanently locked.
-//         Any device_name sent by the client is ignored.
-// FALSE = manual naming; device_name accepted from the client, gate never fires.
-//
-// If ever set back to false and then true again, re-run reenable_autonaming.sql
-// first: existing names must be locked and the sequences advanced past any
-// manually-assigned numbers, or devices will be silently renamed.
-// Sequences were last set 2026-07-25: GD=24, GX=30 (next are 0025 / 0031).
-const AUTO_NAME_ASSIGNMENT_ENABLED = true;
-
-// Fixed, hard-coded whitelist — never built from user input.
-const ASSET_CODE_MAP: Record<string, { code: string; sequence: string }> = {
-    EOW: { code: "GD", sequence: "device_seq_gd" },
-    DG: { code: "GX", sequence: "device_seq_gx" },
-    Marine: { code: "GM", sequence: "device_seq_mr" },
-    Industrial: { code: "GI", sequence: "device_seq_in" },
-};
+// The naming switch, series map and number draw live in device-naming.ts,
+// shared with /api/nano/device so Nano units follow the same series.
+import { seriesNameFor } from "@/lib/device-naming";
 
 export async function PATCH(
     request: NextRequest,
@@ -217,32 +199,15 @@ export async function PATCH(
         const effectiveAssetName = asset_name !== undefined ? asset_name : current.asset_name;
         const effectiveTested = tested !== undefined ? tested : current.tested;
 
-        // A device that already carries a SERIES name must never be renumbered,
-        // even if it is unlocked and re-saved with tested still ticked.
-        // Free-text placeholder names (Device-123456, "bench unit 3", etc.)
-        // are NOT series names and remain eligible for assignment.
-        const hasSeriesName = /^SGT-G[DXMI]-\d{4}-\d+$/.test(current.device_name || '');
-
         let nameAssigned = false;
 
-        if (
-            AUTO_NAME_ASSIGNMENT_ENABLED &&
-            !current.name_locked &&
-            !hasSeriesName &&
-            effectiveTested === true &&
-            effectiveCustomerId &&
-            effectiveAssetName &&
-            ASSET_CODE_MAP[effectiveAssetName]
-        ) {
-            const { code, sequence } = ASSET_CODE_MAP[effectiveAssetName];
-            const seqRes = await query(`SELECT nextval('${sequence}') AS n`);
-            const num = seqRes.rows[0].n as number;
-
-            const now = new Date();
-            const mm = String(now.getMonth() + 1).padStart(2, '0');
-            const yy = String(now.getFullYear()).slice(-2);
-            const newName = `SGT-${code}-${mm}${yy}-${String(num).padStart(4, '0')}`;
-
+        const newName = await seriesNameFor(current, {
+            ...current,
+            tested: effectiveTested,
+            customer_id: effectiveCustomerId,
+            asset_name: effectiveAssetName,
+        });
+        if (newName) {
             updates.push(`device_name = $${paramCount}`); values.push(newName); paramCount++;
             updates.push(`name_locked = $${paramCount}`); values.push(true); paramCount++;
             updates.push(`tested = $${paramCount}`); values.push(true); paramCount++;
