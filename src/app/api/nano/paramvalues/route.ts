@@ -3,8 +3,9 @@
 // ----------------------------------------------------------------------------
 // Current (writeback-confirmed) + default value for a few specific PIDs.
 // Light: bounded by the pid list. `current` is non-null only if GV has seen a
-// config writeback for that param (there is no read-back command), otherwise
-// the UI should treat `default` as unconfirmed.
+// config writeback for that param, otherwise the UI should treat `default` as
+// unconfirmed. Rows with res other than 'ok' hold a value the unit REFUSED
+// (older ingest stored those), so they count as unknown.
 // ============================================================================
 
 import { NextRequest, NextResponse } from 'next/server';
@@ -20,9 +21,10 @@ export async function GET(request: NextRequest) {
 
     const res = await query(
       `SELECT r.pid, r.default_value, r.units, r.valid_range,
-              pv.value_text AS current, pv.res AS current_res, pv.ts_utc AS current_ts
+              pv.value_text AS current, pv.ts_utc AS current_ts
          FROM nano_registry r
          LEFT JOIN nano_param_values pv ON pv.pid = r.pid AND pv.device_id = $1
+              AND COALESCE(pv.res, 'ok') = 'ok'
         WHERE r.pid = ANY($2)`,
       [deviceId, pids]
     );

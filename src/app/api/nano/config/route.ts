@@ -3,6 +3,9 @@
 // ----------------------------------------------------------------------------
 // Full parameter registry (nano_registry, 280 params) joined to the device's
 // current config truth (nano_param_values, fed by config-mirror writebacks).
+// A stored row with res other than 'ok' holds a value the unit REFUSED (older
+// ingest wrote those), so it is left out: unknown until the unit reports again.
+// Refusal reasons are in the command log (nano_commands.result_reason).
 // Grouped by the 28 authoritative registry categories. Marks which params are
 // Cloud-settable (RW + settable_via includes 'Cloud') vs read-only.
 // Each param carries `generations` (['NanoV3'], ['Gen2'] or both, migration
@@ -53,6 +56,7 @@ export async function GET(request: NextRequest) {
        FROM nano_registry r
        LEFT JOIN nano_param_values pv
          ON pv.pid = r.pid AND pv.device_id = $1
+        AND COALESCE(pv.res, 'ok') = 'ok'
        ORDER BY r.band, r.pid_num`,
       [deviceId]
     );

@@ -216,7 +216,7 @@ export async function GET(request: NextRequest) {
     // Spare Custom CAN channels P-4150..P-4157 are titled by the label the
     // device holds for them (P-4240..P-4247, from its config writebacks).
     const labelRes = await query(
-      `SELECT pid, value_text FROM nano_param_values WHERE device_id = $1 AND pid = ANY($2)`,
+      `SELECT pid, value_text FROM nano_param_values WHERE device_id = $1 AND pid = ANY($2) AND COALESCE(res, 'ok') = 'ok'`,
       [deviceId, Object.values(CHANNEL_LABEL)]
     );
     const labels: Record<string, string> = {};

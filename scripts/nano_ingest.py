@@ -584,7 +584,10 @@ class DB:
     def ingest_writeback(self, device_id, payload):
         # Config-mirror writeback is FLAT (SGT-GV-01 §8.5): top-level id/val/res,
         # no d{}. Fires on every successful cfg_set from any source (cloud/SMS/
-        # internal), so nano_param_values always reflects device truth.
+        # internal), so nano_param_values reflects device truth. A refusal has
+        # the same shape with res = the reason and val = the value the unit did
+        # NOT take (firmware wb_enqueue_nack), so it only closes its command:
+        # the stored value stays the last one the unit reported as its own.
         pid = payload.get("id")
         if not pid:
             return None, None, 0
@@ -624,10 +627,11 @@ class DB:
             self.conn.commit()
             return pid, res, correlated
         with self._cur() as cur:
-            cur.execute(PARAM_UPSERT, (
-                device_id, pid,
-                _text(val), _num(val),
-                res, payload.get("src"), ts, ts_to_utc(ts)))
+            if res == "ok":
+                cur.execute(PARAM_UPSERT, (
+                    device_id, pid,
+                    _text(val), _num(val),
+                    res, payload.get("src"), ts, ts_to_utc(ts)))
             correlated = self._close_command(cur, device_id, pid, val, res)
         self.conn.commit()
         return pid, res, correlated

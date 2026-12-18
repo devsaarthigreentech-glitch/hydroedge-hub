@@ -25,6 +25,7 @@ async function deviceFacts(deviceId: string) {
        LEFT JOIN nano_device_state s ON s.device_id = d.id
        LEFT JOIN nano_frames f ON f.id = s.last_frame_id
        LEFT JOIN nano_param_values v ON v.device_id = d.id AND v.pid = 'P-104'
+            AND COALESCE(v.res, 'ok') = 'ok'
       WHERE d.id = $1 AND d.deleted_at IS NULL`,
     [deviceId]
   );

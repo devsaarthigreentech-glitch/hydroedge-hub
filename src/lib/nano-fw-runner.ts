@@ -86,7 +86,7 @@ async function advanceOne(id: string) {
           WHERE s.device_id = $1`,
         [row.device_id]
       ),
-      query(`SELECT value_text, updated_at FROM nano_param_values WHERE device_id = $1 AND pid = 'P-104'`, [row.device_id]),
+      query(`SELECT value_text, updated_at FROM nano_param_values WHERE device_id = $1 AND pid = 'P-104' AND COALESCE(res, 'ok') = 'ok'`, [row.device_id]),
     ]);
     const c = cmd.rows[0], s = state.rows[0], v = ver.rows[0];
     const obs: FwObservation = {

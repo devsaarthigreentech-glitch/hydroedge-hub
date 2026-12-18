@@ -77,7 +77,7 @@ export async function GET(request: NextRequest) {
            FROM nano_service_log WHERE device_id = $1 ORDER BY created_at DESC LIMIT 200`,
         [deviceId]
       ).catch(() => { serviceLogReady = false; return { rows: [] as any[] }; }),   // before migration 032
-      query(`SELECT value_text FROM nano_param_values WHERE device_id = $1 AND pid = 'P-609'`, [deviceId]),
+      query(`SELECT value_text FROM nano_param_values WHERE device_id = $1 AND pid = 'P-609' AND COALESCE(res, 'ok') = 'ok'`, [deviceId]),
     ]);
 
     const commands = (cmds.rows as any[]).map((c) => ({ ...c, t: ms(c.sent_at) }));
