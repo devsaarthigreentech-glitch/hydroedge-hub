@@ -523,6 +523,7 @@ export function TelemetryTab({ telemetry, lastUpdate, device,customerType }: Tel
           }
           telemetry={telemetry}
           initialSetAin1Raw={device.set_ain1_raw ?? null}
+          ain1ZeroRaw={device.ain1_zero_raw ?? null}
         />
       )}
 

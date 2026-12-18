@@ -4,7 +4,7 @@ import {
   fetchDgEngine, fetchDgOutput, fetchDgHealth, fetchDgMovement,
   buildDgDaily, istDaysBetween,
   DgEngine, DgOutput, DgHealth, DgMovement,
-  DG_MOVED_KM, LOAD_THRESHOLD_A, currentDivisorFor,
+  DG_MOVED_KM, LOAD_THRESHOLD_A, currentDivisorFor, ain1ZeroOf, ain1RawToAmps,
 } from "@/lib/dg-metrics";
 
 // ============================================================================
@@ -154,7 +154,10 @@ export async function GET(request: NextRequest) {
 
   try {
     const deviceResult = await query(
-      `SELECT device_type, asset_name, set_ain1_raw, last_latitude, last_longitude, last_location_time
+      `SELECT device_type, asset_name, set_ain1_raw, last_latitude, last_longitude, last_location_time,
+              -- Engine-off Ain.1 baseline (migration 039); to_jsonb so an
+              -- unmigrated database reads NULL instead of failing.
+              to_jsonb(devices) ->> 'ain1_zero_raw' AS ain1_zero_raw
          FROM devices WHERE id = $1 AND deleted_at IS NULL`,
       [deviceId]
     );
@@ -162,6 +165,7 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: "Device not found" }, { status: 404 });
     }
     const device = deviceResult.rows[0];
+    const ain1Zero = ain1ZeroOf(device.ain1_zero_raw);
     const windowDays = istDaysBetween(startAt, endAt);
     const degraded: string[] = [];
 
@@ -192,7 +196,7 @@ export async function GET(request: NextRequest) {
     // above are already in hand and the tab keeps its headline figure.
     const [liveEngine, output, health, movement] = await Promise.all([
       settle("engine", fetchDgEngine({ query }, deviceId, startAt, endAt)),
-      settle("output", fetchDgOutput({ query }, deviceId, device.device_type, startAt, endAt)),
+      settle("output", fetchDgOutput({ query }, deviceId, device.device_type, startAt, endAt, ain1Zero)),
       settle("health", fetchDgHealth({ query }, deviceId, startAt, endAt)),
       settle("movement", fetchDgMovement({ query }, deviceId, startAt, endAt)),
     ]);
@@ -217,7 +221,7 @@ export async function GET(request: NextRequest) {
     const rawSet = device.set_ain1_raw != null ? parseFloat(device.set_ain1_raw) : null;
     const setAmps =
       rawSet !== null && !isNaN(rawSet)
-        ? parseFloat((rawSet / currentDivisorFor(device.device_type)).toFixed(1))
+        ? parseFloat(ain1RawToAmps(rawSet, currentDivisorFor(device.device_type), ain1Zero).toFixed(1))
         : null;
 
     // Hours the window spans, so "data availability" is honest for a part-day

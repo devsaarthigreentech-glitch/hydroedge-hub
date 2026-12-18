@@ -10,7 +10,7 @@ import {
 // same week — including the threshold at which a DG counts as relocated.
 import {
   fetchDgEngine, fetchDgOutput, fetchDgHealth, fetchDgMovement,
-  buildDgDaily, currentDivisorFor,
+  buildDgDaily, currentDivisorFor, ain1ZeroOf, ain1RawToAmps,
 } from "@/lib/dg-metrics";
 
 // ============================================================================
@@ -119,7 +119,8 @@ function resolveWeek(weekEnding: string | null): Week {
 interface DeviceRow {
   id: string; imei: string; device_name: string | null; device_type: string;
   asset_name: string; status: string; tested: boolean | null;
-  set_ain1_raw: string | null; weekly_report: "auto" | "always" | "never";
+  set_ain1_raw: string | null; ain1_zero_raw: string | null;
+  weekly_report: "auto" | "always" | "never";
   customer_id: string; customer_name: string; contact_name: string | null;
   notifications_enabled: boolean | null;
   last_contact_at: string | null; last_io_at: string | null;
@@ -204,6 +205,7 @@ const round = (v: number | null, d = 1): number | null =>
 
 async function computeDeviceWeek(client: any, row: DeviceRow, week: Week, tables: Tables): Promise<DeviceWeekly> {
   const divisor = currentDivisorFor(row.device_type);
+  const ain1Zero = ain1ZeroOf(row.ain1_zero_raw);
   const args = [row.id, week.startAt, week.endAt];
 
   // The seven IST days of the week, so a day the unit never ran still appears
@@ -216,7 +218,7 @@ async function computeDeviceWeek(client: any, row: DeviceRow, week: Week, tables
   // computeReports drops that one unit from the report and says so.
   const [engine, output, health, movement] = await Promise.all([
     fetchDgEngine(client, row.id, week.startAt, week.endAt),
-    fetchDgOutput(client, row.id, row.device_type, week.startAt, week.endAt),
+    fetchDgOutput(client, row.id, row.device_type, week.startAt, week.endAt, ain1Zero),
     fetchDgHealth(client, row.id, week.startAt, week.endAt),
     fetchDgMovement(client, row.id, week.startAt, week.endAt),
   ]);
@@ -259,7 +261,7 @@ async function computeDeviceWeek(client: any, row: DeviceRow, week: Week, tables
   const hoursWithData = health.hoursWithData;
   const engineOnHours = engine.engineOnHours;
   const loadHours     = output.loadHours;
-  const setAmps       = round(num(row.set_ain1_raw) !== null ? (num(row.set_ain1_raw) as number) / divisor : null, 1);
+  const setAmps       = round(num(row.set_ain1_raw) !== null ? ain1RawToAmps(num(row.set_ain1_raw) as number, divisor, ain1Zero) : null, 1);
   const avgAmps       = output.avgAmps;
   const isDrive       = row.asset_name === "EOW";
 
@@ -349,6 +351,7 @@ async function computeReports(client: any, week: Week, customerId: string | null
   const devices = await client.query(`
     SELECT d.id, d.imei, d.device_name, d.device_type, d.asset_name, d.status, d.tested,
            d.set_ain1_raw, d.customer_id, d.last_contact_at,
+           to_jsonb(d) ->> 'ain1_zero_raw' AS ain1_zero_raw,
            ${tables.override ? "d.weekly_report" : "'auto'"} AS weekly_report,
            c.name AS customer_name,
            c.contact_person_name AS contact_name,

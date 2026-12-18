@@ -26,6 +26,8 @@ export function EditTab({ device, customers, onSaved, onDeleted }: EditTabProps)
     // Held in the form as VOLTS (what the user types); converted to raw
     // millivolts on submit, which is how devices.set_ain1_raw stores it.
     set_ain1_volts: device.set_ain1_raw != null ? String(device.set_ain1_raw / 1000) : "",
+    // Engine-off Ain.1 baseline, also typed in volts, stored as raw mV.
+    ain1_zero_volts: device.ain1_zero_raw != null ? String(device.ain1_zero_raw / 1000) : "",
     weekly_report: device.weekly_report || "auto",
     alerts_enabled: device.alerts_enabled !== false,
     customer_id: device.customer_id || "",
@@ -106,6 +108,15 @@ export function EditTab({ device, customers, onSaved, onDeleted }: EditTabProps)
           set_ain1_raw: formData.set_ain1_volts === ""
             ? null
             : parseFloat((Number(formData.set_ain1_volts) * 1000).toFixed(2)),
+          // Sent only when edited, so this form keeps saving on a database
+          // that has not run migration 039 yet.
+          ...(formData.ain1_zero_volts !== (device.ain1_zero_raw != null ? String(device.ain1_zero_raw / 1000) : "")
+            ? {
+                ain1_zero_raw: formData.ain1_zero_volts === ""
+                  ? null
+                  : parseFloat((Number(formData.ain1_zero_volts) * 1000).toFixed(2)),
+              }
+            : {}),
           weekly_report: formData.weekly_report,
           alerts_enabled: formData.alerts_enabled,
           customer_id: formData.customer_id,
@@ -421,6 +432,40 @@ export function EditTab({ device, customers, onSaved, onDeleted }: EditTabProps)
                 commissioning — the same figure the Telemetry tab shows for{" "}
                 <code>ain.1</code>, e.g. <code>0.830</code> rather than <code>830</code>.
                 Current is calculated from it automatically.
+              </>
+            )}
+          </div>
+        </div>
+
+        {/* Engine-off baseline — devices.ain1_zero_raw (migration 039). The raw
+            Ain.1 the unit reads with Din.1 OFF; it is treated as 0 A. Only sent
+            when changed, so saving other fields works before 039 is applied. */}
+        <div style={{ marginBottom: 20 }}>
+          <label style={labelStyle}>Engine-off Baseline — Ain.1 Voltage (V)</label>
+          <input
+            type="number"
+            min="0"
+            max="60"
+            step="0.001"
+            value={formData.ain1_zero_volts}
+            onChange={(e) => setFormData({ ...formData, ain1_zero_volts: e.target.value })}
+            placeholder="Ain.1 voltage with the engine off, e.g. 0.217 (leave empty for none)"
+            style={inputStyle}
+            onFocus={focusStyle}
+            onBlur={blurStyle}
+          />
+          <div style={{ fontSize: 11, color: THEME.text.tertiary, marginTop: 6, lineHeight: 1.5 }}>
+            {formData.ain1_zero_volts && Number(formData.ain1_zero_volts) > 0 ? (
+              <>
+                <strong>{Number(formData.ain1_zero_volts)} V</strong> ={" "}
+                {(Number(formData.ain1_zero_volts) * 1000 / currentDivisorFor(formData.device_type)).toFixed(2)} A
+                is read as <strong>0 A</strong>. Every current figure, the 2 A
+                running test and the &ldquo;current while OFF&rdquo; alert use Ain.1 minus this.
+              </>
+            ) : (
+              <>
+                Use when the current sensor never reads 0 with the engine off. Enter the
+                lowest <code>ain.1</code> voltage the unit shows while Din.1 is OFF.
               </>
             )}
           </div>

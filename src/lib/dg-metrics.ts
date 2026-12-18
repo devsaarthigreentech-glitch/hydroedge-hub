@@ -63,6 +63,20 @@ export function currentDivisorFor(deviceType: string): number {
   return CURRENT_DIVISOR[(deviceType || "").trim()] ?? 83;
 }
 
+/**
+ * devices.ain1_zero_raw (migration 039): the raw Ain.1 a unit reads with the
+ * engine off, treated as zero current. Anything unusable means no offset.
+ */
+export function ain1ZeroOf(value: unknown): number {
+  const n = value === null || value === undefined || value === "" ? NaN : Number(value);
+  return isFinite(n) && n > 0 ? n : 0;
+}
+
+/** Raw Ain.1 → amps after removing the device's engine-off baseline, never below 0. */
+export function ain1RawToAmps(raw: number, divisor: number, zeroRaw = 0): number {
+  return Math.max(0, raw - zeroRaw) / divisor;
+}
+
 // ─── Types ───────────────────────────────────────────────────────────────────
 
 export interface DgDay {
@@ -168,7 +182,8 @@ SELECT
 `;
 
 /**
- * $4 current divisor, $5 gap cap seconds, $6 load threshold amps.
+ * $4 current divisor, $5 gap cap seconds, $6 load threshold amps,
+ * $7 engine-off Ain.1 baseline in raw mV (devices.ain1_zero_raw, 0 if unset).
  *
  * This used to join Ain.1 to a same-instant Din.1 = 1 row to prove the engine
  * was running. That self-join was the most expensive thing on the page and it
@@ -184,7 +199,7 @@ const OUTPUT_SQL = `
 WITH amp_samples AS (
   SELECT timestamp,
          (timestamp AT TIME ZONE 'Asia/Kolkata')::date AS day,
-         io_value::numeric / $4 AS amps
+         GREATEST(io_value::numeric - $7::numeric, 0) / $4 AS amps
     FROM io_records
    WHERE device_id = $1 AND io_id = 9
      AND timestamp >= $2 AND timestamp < $3
@@ -318,10 +333,12 @@ export async function fetchDgEngine(
 }
 
 export async function fetchDgOutput(
-  client: Queryable, deviceId: string, deviceType: string, startAt: Date, endAt: Date
+  client: Queryable, deviceId: string, deviceType: string, startAt: Date, endAt: Date,
+  ain1ZeroRaw = 0
 ): Promise<DgOutput> {
   const r = (await client.query(OUTPUT_SQL, [
     deviceId, startAt, endAt, currentDivisorFor(deviceType), GAP_CAP_SECONDS, LOAD_THRESHOLD_A,
+    ain1ZeroRaw,
   ])).rows[0];
 
   const loadByDay = indexByDay<number>(r.load_daily, "hours");

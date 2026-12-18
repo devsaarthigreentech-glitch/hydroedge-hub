@@ -12,7 +12,7 @@ export async function PATCH(
         const { deviceId } = await context.params;
         const body = await request.json();
 
-        const { device_name, device_type, asset_name, asset_type, sim_number, customer_id, notes, tested, name_lock, system_voltage, set_ain1_raw, weekly_report, alerts_enabled, fuel_baseline_kmpl } = body;
+        const { device_name, device_type, asset_name, asset_type, sim_number, customer_id, notes, tested, name_lock, system_voltage, set_ain1_raw, ain1_zero_raw, weekly_report, alerts_enabled, fuel_baseline_kmpl } = body;
 
         // Fetch current state — needed to evaluate the naming gate correctly,
         // and to know name_locked even while the gate is paused.
@@ -94,6 +94,21 @@ export async function PATCH(
                 );
             }
             updates.push(`set_ain1_raw = $${paramCount}`);
+            values.push(raw);
+            paramCount++;
+        }
+
+        // Engine-off Ain.1 baseline (migration 039), raw millivolts. Read as
+        // 0 A everywhere current is shown. Empty / null clears it.
+        if (ain1_zero_raw !== undefined) {
+            const raw = ain1_zero_raw === null || ain1_zero_raw === "" ? null : Number(ain1_zero_raw);
+            if (raw !== null && (!Number.isFinite(raw) || raw < 0 || raw > 60000)) {
+                return NextResponse.json(
+                    { success: false, error: 'Engine-off baseline must be an Ain.1 raw value between 0 and 60000, or empty' },
+                    { status: 400 }
+                );
+            }
+            updates.push(`ain1_zero_raw = $${paramCount}`);
             values.push(raw);
             paramCount++;
         }

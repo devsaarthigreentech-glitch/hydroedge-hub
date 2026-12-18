@@ -26,7 +26,7 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Device } from "@/types";
-import { currentDivisorFor } from "@/lib/dg-metrics";
+import { currentDivisorFor, ain1ZeroOf, ain1RawToAmps } from "@/lib/dg-metrics";
 import { useIsMobile } from "@/hooks/useIsMobile";
 
 interface TelemetryParam {
@@ -166,12 +166,14 @@ function deriveState(device: Device, t: TelemetryParam[]): TwinState {
 
   const din1 = io(t, 1);
   const raw = ioRaw(t, 9);
-  const amps = raw === null ? null : parseFloat((raw / divisor).toFixed(1));
+  // Engine-off baseline (devices.ain1_zero_raw, migration 039) reads as 0 A.
+  const zero = ain1ZeroOf(device.ain1_zero_raw);
+  const amps = raw === null ? null : parseFloat(ain1RawToAmps(raw, divisor, zero).toFixed(1));
   const running = din1 === null ? null : din1 === 1;
   const producing = amps !== null && amps > LOAD_A;
 
   const setRaw = device.set_ain1_raw ?? null;
-  const setAmps = setRaw === null ? null : parseFloat((setRaw / divisor).toFixed(1));
+  const setAmps = setRaw === null ? null : parseFloat(ain1RawToAmps(setRaw, divisor, zero).toFixed(1));
   let band: TwinState["band"] = "idle";
   if (running && producing) {
     if (setRaw === null || raw === null) band = "unset";

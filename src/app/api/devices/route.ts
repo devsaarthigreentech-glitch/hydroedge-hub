@@ -101,6 +101,8 @@ export async function GET(request: NextRequest) {
         -- the admin UI showed "Not set" / "Not configured" on every fresh load
         -- even when a value was stored, because the row never carried them.
         d.system_voltage, d.set_ain1_raw,
+        -- Engine-off Ain.1 baseline (migration 039), same to_jsonb guard.
+        (to_jsonb(d) ->> 'ain1_zero_raw')::float8 AS ain1_zero_raw,
         -- Weekly report override (migration 008). Read through to_jsonb so a
         -- database that has not run 008 yet returns 'auto' instead of failing
         -- the whole device list with a missing-column error.

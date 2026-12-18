@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { query } from "@/lib/db";
-import { currentDivisorFor } from "@/lib/dg-metrics";
+import { currentDivisorFor, ain1ZeroOf } from "@/lib/dg-metrics";
 
 // ============================================================================
 // GET /api/analytics/dg/trend — recent run status and output current, bucketed
@@ -22,7 +22,7 @@ import { currentDivisorFor } from "@/lib/dg-metrics";
 const SQL = `
 WITH a AS (
   SELECT to_timestamp(floor(extract(epoch FROM timestamp) / $4) * $4) AS t,
-         AVG(io_value::numeric) / $5 AS amps
+         AVG(GREATEST(io_value::numeric - $6::numeric, 0)) / $5 AS amps
     FROM io_records
    WHERE device_id = $1 AND io_id = 9 AND timestamp > $2 AND timestamp <= $3
    GROUP BY 1
@@ -48,13 +48,21 @@ export async function GET(request: NextRequest) {
   const bucketSec = Math.max(60, Math.round((hours * 3600) / 72 / 60) * 60);
 
   try {
-    const dev = await query("SELECT device_type FROM devices WHERE id = $1", [deviceId]);
+    // ain1_zero_raw (migration 039) read through to_jsonb so an unmigrated
+    // database reads NULL instead of failing.
+    const dev = await query(
+      "SELECT device_type, to_jsonb(devices) ->> 'ain1_zero_raw' AS ain1_zero_raw FROM devices WHERE id = $1",
+      [deviceId]
+    );
     if (dev.rows.length === 0) {
       return NextResponse.json({ success: false, error: "Device not found" }, { status: 404 });
     }
     const end = new Date();
     const start = new Date(end.getTime() - hours * 3600 * 1000);
-    const r = await query(SQL, [deviceId, start, end, bucketSec, currentDivisorFor(dev.rows[0].device_type)]);
+    const r = await query(SQL, [
+      deviceId, start, end, bucketSec, currentDivisorFor(dev.rows[0].device_type),
+      ain1ZeroOf(dev.rows[0].ain1_zero_raw),
+    ]);
     return NextResponse.json({
       success: true,
       hours,

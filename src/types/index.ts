@@ -72,6 +72,9 @@ export interface Device {
    * 214 FMB120). Shown to users as amps. NULL = not commissioned; alarms suppressed.
    */
   set_ain1_raw?: number | null;
+  /** Raw Ain.1 (mV) the unit reads with the engine off, treated as 0 A and
+   *  subtracted before every amps conversion (migration 039). null = none. */
+  ain1_zero_raw?: number | null;
   /**
    * Weekly customer report inclusion (migration 008). 'auto' applies the rule
    * (active + commissioned + reported within 30 days); 'always' / 'never'

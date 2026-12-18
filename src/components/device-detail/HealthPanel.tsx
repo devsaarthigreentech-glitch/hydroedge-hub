@@ -1321,6 +1321,12 @@ interface GreenXHealthPanelProps {
   initialSetAin1Raw?: number | null;
   /** Called after a successful save so the parent can refresh its device copy. */
   onSetAin1RawSaved?: (value: number | null) => void;
+  /**
+   * devices.ain1_zero_raw (migration 039) — the raw Ain.1 this unit reads with
+   * the engine off. It is treated as 0 A: every amps figure and the 2 A
+   * running / "current while OFF" tests use (Ain.1 - this). null = no offset.
+   */
+  ain1ZeroRaw?: number | null;
 }
 
 interface Alarm {
@@ -1368,16 +1374,22 @@ function getRawIO(telemetry: TelemetryParam[], ioId: number): number | null {
   return isNaN(v) ? null : v;
 }
 
-function calcCurrentFMC650(telemetry: TelemetryParam[]): number | null {
-  const raw = getRawIO(telemetry, 9);
-  if (raw === null) return null;
-  return parseFloat(((raw * 0.001 / 47) * 1000).toFixed(1));
+// Every calcCurrent* takes the device's engine-off baseline (raw mV, 0 if
+// none): that reading is 0 A, and the result never goes below 0.
+function zeroed(raw: number, zeroRaw: number): number {
+  return Math.max(0, raw - zeroRaw);
 }
 
-function calcCurrentFMB150(telemetry: TelemetryParam[]): number | null {
+function calcCurrentFMC650(telemetry: TelemetryParam[], zeroRaw = 0): number | null {
+  const raw = getRawIO(telemetry, 9);
+  if (raw === null) return null;
+  return parseFloat(((zeroed(raw, zeroRaw) * 0.001 / 47) * 1000).toFixed(1));
+}
+
+function calcCurrentFMB150(telemetry: TelemetryParam[], zeroRaw = 0): number | null {
   const raw = getRawIO(telemetry, 9);          // Ain.1, was incorrectly 6
   if (raw === null) return null;
-  return parseFloat(((raw * 0.001 / 83) * 1000).toFixed(2));
+  return parseFloat(((zeroed(raw, zeroRaw) * 0.001 / 83) * 1000).toFixed(2));
 }
 
 // ─── FMB120 analog config ─────────────────────────────────────────────────────
@@ -1415,10 +1427,15 @@ function currentDivisorFor(deviceType: string): number {
   return 83;
 }
 
-/** Convert a raw Ain.1 reading to amps for DISPLAY only. Never for comparison. */
-function rawToAmps(raw: number | null, divisor: number, decimals = 2): number | null {
+/**
+ * Convert a raw Ain.1 reading to amps for DISPLAY only. Never for comparison.
+ * `zeroRaw` is the device's engine-off baseline; pass it for absolute readings
+ * (current, setpoint, band edges) and leave it 0 for differences between two
+ * readings, where the baseline cancels out.
+ */
+function rawToAmps(raw: number | null, divisor: number, decimals = 2, zeroRaw = 0): number | null {
   if (raw === null) return null;
-  return parseFloat((raw / divisor).toFixed(decimals));
+  return parseFloat((Math.max(0, raw - zeroRaw) / divisor).toFixed(decimals));
 }
 
 // Raw Ain.1 is MILLIVOLTS — that is how io_records stores it and how the value
@@ -1437,10 +1454,10 @@ function rawToVolts(raw: number | null): number | null {
   return parseFloat((raw / 1000).toFixed(3));
 }
 
-function calcCurrentFMB120(telemetry: TelemetryParam[]): number | null {
+function calcCurrentFMB120(telemetry: TelemetryParam[], zeroRaw = 0): number | null {
   const raw = getRawIO(telemetry, FMB120_CURRENT_IO);
   if (raw === null) return null;
-  return parseFloat(((raw * 0.001 / FMB120_CURRENT_DIV) * 1000).toFixed(2));
+  return parseFloat(((zeroed(raw, zeroRaw) * 0.001 / FMB120_CURRENT_DIV) * 1000).toFixed(2));
 }
 
 // Returns the most recent timestamp across all telemetry params
@@ -1479,7 +1496,8 @@ function computeAlarmsFMC650(
   model: string,
   setAin1Raw: number | null,
   divisor: number,
-  timers: FMC650Timers
+  timers: FMC650Timers,
+  zeroRaw = 0
 ): Alarm[] {
   const alarms: Alarm[] = [];
 
@@ -1487,7 +1505,7 @@ function computeAlarmsFMC650(
   const din2    = getIO(telemetry, 2);   // 0=short, 1=full
   const din4    = getIO(telemetry, 4);   // 0=short, 1=full
   const ain1Raw = getRawIO(telemetry, CURRENT_IO);
-  const ain1A = calcCurrentFMC650(telemetry);
+  const ain1A = calcCurrentFMC650(telemetry, zeroRaw);
   const ain3  = getIO(telemetry, 11);
   const dout1 = getIO(telemetry, 179);
 
@@ -1548,7 +1566,7 @@ function computeAlarmsFMC650(
     // The COMPARISON is on raw Ain.1; only the MESSAGE is converted to amps.
     if (isRunning && setAin1Raw !== null && ain1Raw !== null) {
       const tol     = setAin1Raw * SETPOINT_TOLERANCE;
-      const setAmps = rawToAmps(setAin1Raw, divisor, 1);
+      const setAmps = rawToAmps(setAin1Raw, divisor, 1, zeroRaw);
       if (ain1Raw < setAin1Raw - tol)
         alarms.push({ id: "under_current", severity: "warning",
           message: `Running under current — ${ain1A} A (set: ${setAmps} A)`,
@@ -1570,16 +1588,17 @@ function computeAlarmsFMC650(
 
 function computeAlarmsFMB(
   telemetry: TelemetryParam[],
-  calcCurrent: (t: TelemetryParam[]) => number | null,
+  calcCurrent: (t: TelemetryParam[], zeroRaw?: number) => number | null,
   waterIoId: number,
   setAin1Raw: number | null,
   divisor: number,
-  isEOW: boolean
+  isEOW: boolean,
+  zeroRaw = 0
 ): Alarm[] {
   const alarms: Alarm[] = [];
 
   const din1    = getIO(telemetry, 1);
-  const ain1A   = calcCurrent(telemetry);
+  const ain1A   = calcCurrent(telemetry, zeroRaw);
   const ain1Raw = getRawIO(telemetry, CURRENT_IO);
   const ain2raw = getRawIO(telemetry, waterIoId);
   const ain2V   = ain2raw !== null ? ain2raw * 0.001 : null;
@@ -1616,7 +1635,7 @@ function computeAlarmsFMB(
     // right. The COMPARISON is on raw Ain.1; only the MESSAGE is in amps.
     if (isRunning && setAin1Raw !== null && ain1Raw !== null) {
       const tol     = setAin1Raw * SETPOINT_TOLERANCE;
-      const setAmps = rawToAmps(setAin1Raw, divisor, 1);
+      const setAmps = rawToAmps(setAin1Raw, divisor, 1, zeroRaw);
       if (ain1Raw < setAin1Raw - tol)
         alarms.push({ id: "under_current", severity: "warning",
           message: `Running under current — ${ain1A} A (set: ${setAmps} A)`,
@@ -1727,8 +1746,11 @@ export function GreenXHealthPanel({
   telemetry,
   initialSetAin1Raw = null,
   onSetAin1RawSaved,
+  ain1ZeroRaw = null,
 }: GreenXHealthPanelProps) {
   const isMobile = useIsMobile();
+  // Engine-off baseline: read as 0 A everywhere below. 0 when not configured.
+  const zeroRaw = ain1ZeroRaw != null && Number(ain1ZeroRaw) > 0 ? Number(ain1ZeroRaw) : 0;
   const [setAin1Raw, setSetAin1Raw] = useState<number | null>(initialSetAin1Raw);
   const [editing, setEditing]       = useState(false);
   const [inputVal, setInputVal]     = useState("");
@@ -1817,9 +1839,9 @@ export function GreenXHealthPanel({
   const ain3  = getIO(telemetry, 11);
   const dout1 = getIO(telemetry, 179);
 
-  const ain1A     = isFMC650 ? calcCurrentFMC650(telemetry)
-                  : isFMB120 ? calcCurrentFMB120(telemetry)
-                  : calcCurrentFMB150(telemetry);
+  const ain1A     = isFMC650 ? calcCurrentFMC650(telemetry, zeroRaw)
+                  : isFMB120 ? calcCurrentFMB120(telemetry, zeroRaw)
+                  : calcCurrentFMB150(telemetry, zeroRaw);
   const isRunning = din1 === 1 && ain1A !== null && ain1A > 2;
 
   // Raw Ain.1 — the basis for every setpoint comparison. Amps are display only.
@@ -1859,10 +1881,10 @@ export function GreenXHealthPanel({
           cellShortSince:    cellShortSinceRef.current,
           bubblerShortSince: bubblerShortSinceRef.current,
           tankShortSince:    tankShortSinceRef.current,
-        })
+        }, zeroRaw)
       : isFMB120
-        ? computeAlarmsFMB(telemetry, calcCurrentFMB120, FMB120_WATER_IO, setAin1Raw, currentDivisor, isEOW)
-        : computeAlarmsFMB(telemetry, calcCurrentFMB150, 6, setAin1Raw, currentDivisor, isEOW)
+        ? computeAlarmsFMB(telemetry, calcCurrentFMB120, FMB120_WATER_IO, setAin1Raw, currentDivisor, isEOW, zeroRaw)
+        : computeAlarmsFMB(telemetry, calcCurrentFMB150, 6, setAin1Raw, currentDivisor, isEOW, zeroRaw)
   );
 
   const hasAlarms   = alarms.length > 0 || isDataBlocked;
@@ -1941,9 +1963,9 @@ export function GreenXHealthPanel({
   const withinTolerance = rawDeviation !== null && setAin1Raw !== null
     ? rawDeviation <= setAin1Raw * SETPOINT_TOLERANCE
     : null;
-  const setAmps         = rawToAmps(setAin1Raw, currentDivisor, 1);
-  const bandLoA         = rawToAmps(setAin1Raw !== null ? setAin1Raw * (1 - SETPOINT_TOLERANCE) : null, currentDivisor, 1);
-  const bandHiA         = rawToAmps(setAin1Raw !== null ? setAin1Raw * (1 + SETPOINT_TOLERANCE) : null, currentDivisor, 1);
+  const setAmps         = rawToAmps(setAin1Raw, currentDivisor, 1, zeroRaw);
+  const bandLoA         = rawToAmps(setAin1Raw !== null ? setAin1Raw * (1 - SETPOINT_TOLERANCE) : null, currentDivisor, 1, zeroRaw);
+  const bandHiA         = rawToAmps(setAin1Raw !== null ? setAin1Raw * (1 + SETPOINT_TOLERANCE) : null, currentDivisor, 1, zeroRaw);
   // Deviation expressed in amps, for the human-facing status line only.
   const deviationA      = rawDeviation !== null ? rawToAmps(rawDeviation, currentDivisor, 1) : null;
   const miniHealthy     = useMiniLogic && ain1A !== null && ain1A > 2 ? ain1A >= 9 && ain1A <= 11 : null;
@@ -1951,9 +1973,11 @@ export function GreenXHealthPanel({
   const stale = din1 !== 1;
 
   // Output-current detail string (per-hardware divisor shown to the user).
-  const currentDetail = isFMC650 ? "Ain.1 → (V / 47) × 1000"
-    : isFMB120 ? `Ain.1 → V / ${FMB120_CURRENT_DIV}`
-    : "Ain.1 → V / 83";
+  // With an engine-off baseline set, say so — the figure is no longer raw / divisor.
+  const zeroNote = zeroRaw > 0 ? ` − ${rawToVolts(zeroRaw)} V idle` : "";
+  const currentDetail = isFMC650 ? `Ain.1${zeroNote} → (V / 47) × 1000`
+    : isFMB120 ? `Ain.1${zeroNote} → V / ${FMB120_CURRENT_DIV}`
+    : `Ain.1${zeroNote} → V / 83`;
 
   return (
     <div style={{ background: C.white, border: `1px solid ${C.border}`, borderRadius: 12, overflow: "hidden", marginBottom: 16, boxShadow: "0 1px 3px rgba(0,0,0,0.06)" }}>
@@ -2142,14 +2166,14 @@ export function GreenXHealthPanel({
                     return <><br />Current will be calculated automatically once you enter a value.</>;
                   }
                   const raw = voltsToRaw(volts);
-                  const a  = rawToAmps(raw, currentDivisor, 1)!;
-                  const lo = rawToAmps(raw * (1 - SETPOINT_TOLERANCE), currentDivisor, 1)!;
-                  const hi = rawToAmps(raw * (1 + SETPOINT_TOLERANCE), currentDivisor, 1)!;
+                  const a  = rawToAmps(raw, currentDivisor, 1, zeroRaw)!;
+                  const lo = rawToAmps(raw * (1 - SETPOINT_TOLERANCE), currentDivisor, 1, zeroRaw)!;
+                  const hi = rawToAmps(raw * (1 + SETPOINT_TOLERANCE), currentDivisor, 1, zeroRaw)!;
                   return (
                     <>
                       <br />
                       = <strong>{raw}</strong> raw (mV) = <strong>{a} A</strong>{" "}
-                      (raw ÷ {currentDivisor}) · alarm band <strong>{lo}–{hi} A</strong>
+                      ({zeroRaw > 0 ? `(raw − ${zeroRaw} idle)` : "raw"} ÷ {currentDivisor}) · alarm band <strong>{lo}–{hi} A</strong>
                     </>
                   );
                 })()}
