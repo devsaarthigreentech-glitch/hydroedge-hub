@@ -97,6 +97,9 @@ export async function GET(request: NextRequest) {
         d.created_at, d.updated_at,
         d.last_latitude, d.last_longitude, d.last_location_time,
         d.last_contact_at,
+        -- Device clock error measured by the ingest (migration 038), read
+        -- through to_jsonb so an unmigrated database returns NULL.
+        (to_jsonb(d) ->> 'clock_offset_seconds')::float8 AS clock_offset_seconds,
         -- Edit tab / health panel settings (migrations 006, 007). Without these
         -- the admin UI showed "Not set" / "Not configured" on every fresh load
         -- even when a value was stored, because the row never carried them.

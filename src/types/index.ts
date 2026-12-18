@@ -50,6 +50,10 @@ export interface Device {
   last_latitude?: number;
   last_longitude?: number;
   last_location_time?: string;
+  /** Server clock minus device clock, seconds, last measured by the ingest
+   *  (migration 038). Near 0 normally; ~12 years' worth when the unit booted
+   *  with an unset clock. null = not measured yet. */
+  clock_offset_seconds?: number | null;
   firmware_version?: string;
   tags?: string[];
   created_at: string;

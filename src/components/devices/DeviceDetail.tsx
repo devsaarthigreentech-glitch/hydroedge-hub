@@ -59,13 +59,39 @@ export function DeviceDetail({
   const lastContact = device.last_contact_at || device.last_location_time;
 
   // Surface a bad device clock instead of letting it silently confuse things.
+  // clock_offset_seconds is the ingest's own measurement of server clock minus
+  // device clock. Without it the error is guessed from last_contact_at minus
+  // last_location_time, which is really "time since the last correctly stamped
+  // record": a unit back after 96 days with a 2015 clock showed "96d". The
+  // guess is kept only for rows the ingest has not measured yet.
+  const DAY_MS = 24 * 60 * 60 * 1000;
+  const measuredOffset = device.clock_offset_seconds;
   const clockDriftMs =
-    device.last_contact_at && device.last_location_time
-      ? new Date(device.last_contact_at).getTime() -
-        new Date(device.last_location_time).getTime()
-      : 0;
-  const hasClockDrift = Math.abs(clockDriftMs) > 24 * 60 * 60 * 1000;
-  const driftDays = Math.round(Math.abs(clockDriftMs) / (24 * 60 * 60 * 1000));
+    measuredOffset != null
+      ? Number(measuredOffset) * 1000
+      : device.last_contact_at && device.last_location_time
+        ? new Date(device.last_contact_at).getTime() -
+          new Date(device.last_location_time).getTime()
+        : 0;
+  const hasClockDrift = Math.abs(clockDriftMs) > DAY_MS;
+  const driftDays = Math.round(Math.abs(clockDriftMs) / DAY_MS);
+  // More than five years behind is not drift: the clock was never set (a unit
+  // that powers up with no GPS fix and a flat backup battery starts at 2015).
+  const clockUnset = measuredOffset != null && clockDriftMs > 5 * 365 * DAY_MS;
+  const deviceClockDate =
+    clockUnset && device.last_contact_at
+      ? new Date(new Date(device.last_contact_at).getTime() - clockDriftMs)
+          .toISOString()
+          .slice(0, 10)
+      : null;
+  const clockChipLabel = clockUnset
+    ? "CLOCK NOT SET"
+    : driftDays >= 730
+      ? `CLOCK OFF ${Math.round(driftDays / 365)}y`
+      : `CLOCK OFF ${driftDays}d`;
+  const clockChipTitle = clockUnset
+    ? `Device clock is not set${deviceClockDate ? `: at last contact it read ${deviceClockDate}` : ""}, about ${Math.round(driftDays / 365)} years behind. This happens when the unit powers up without a GPS fix and its backup battery is flat. Records are stored under the server's time until it gets a fix.`
+    : `Device clock is off by about ${driftDays} days. Telemetry timestamps come from the device, so stored records carry the wrong date. Last contact shown is from the server clock.`;
 
   const tabs = [
     { key: "info" as DeviceTab, label: "INFO", icon: Icons.Info },
@@ -91,7 +117,7 @@ export function DeviceDetail({
 
   const clockDriftChip = hasClockDrift ? (
     <span
-      title={`Device clock is off by about ${driftDays} days. Telemetry timestamps come from the device, so stored records carry the wrong date. Last contact shown is from the server clock.`}
+      title={clockChipTitle}
       style={{
         fontSize: 9,
         fontWeight: 700,
@@ -104,7 +130,7 @@ export function DeviceDetail({
         cursor: "help",
       }}
     >
-      ⚠ CLOCK OFF {driftDays}d
+      ⚠ {clockChipLabel}
     </span>
   ) : null;
 
